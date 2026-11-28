@@ -1,0 +1,23 @@
+# Secret-scanning rules for betterleaks (used by .githooks/pre-commit and CI).
+# Built-in rules plus allowlists for obvious placeholders and known prose.
+# Allowlist VALUES or exact lines, never whole files: .env.example must still be scanned,
+# so a real key pasted there by mistake is caught.
+
+title = "secret-scanning rules"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "documented placeholders"
+regexes = [
+  '''(?i)\byour[-_][a-z0-9-_]{2,40}[-_]here\b''',
+  '''(?i)\b(changeme|change-me|placeholder|dummy|xxxxxx+)\b''',
+  '''(?i)\bexample[-_]?(key|token|secret|password)\b''',
+  '''op://[^\s"']+''',
+]
+
+[[allowlists]]
+description = "docs prose about password-manager logins, not a secret"
+regexTarget = "line"
+regexes = ['''password manager login \(for 1Password''']

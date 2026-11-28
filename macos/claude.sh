@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 # Claude Code on macOS: install the CLI, link shared config + your own skills, install plugins.
-# Called by setup.sh (DRY_RUN, SHARED_DIR, BACKUP_DIR come from there) — or run it alone.
+# Called by setup.sh (DRY_RUN, SHARED_DIR, BACKUP_DIR, LAYER_DIRS come from there) — or run it alone.
+# Profile layers (LAYER_DIRS) are applied on top of shared/claude:
+#   single files (CLAUDE.md, statusline.sh …)  last layer wins, linked
+#   skills/ agents/ commands/ hooks/ mods/     union, each item linked (last layer wins per name)
+#   settings.json                              deep-merged (shared/lib/merge-settings.jq), written as a file
+#   plugins.txt, mcp-servers.txt               concatenated
 set -uo pipefail
 
 SHARED_DIR="${SHARED_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../shared" && pwd)}"
 BACKUP_DIR="${BACKUP_DIR:-$HOME/.workstation-setup-backup/$(date +%Y%m%d-%H%M%S)}"
 DRY_RUN="${DRY_RUN:-0}"
 LINK_SKILLS_FOR_OTHER_AGENTS="${LINK_SKILLS_FOR_OTHER_AGENTS:-true}"
+LAYER_DIRS="${LAYER_DIRS:-}"
 SRC="$SHARED_DIR/claude"
 DEST="$HOME/.claude"
+STATE_DIR="$HOME/.config/workstation-setup"
+SOURCES="$SRC"
+for l in $LAYER_DIRS; do [ -d "$l/claude" ] && SOURCES="$SOURCES $l/claude"; done
 export PATH="$HOME/.local/bin:$PATH"
 
 run() { if [ "$DRY_RUN" = 1 ]; then printf "  [dry-run] %s\n" "$*"; else "$@"; fi; }
@@ -28,31 +37,59 @@ else
   curl -fsSL https://claude.ai/install.sh | bash
 fi
 
-# 2) Global config
-link "$SRC/CLAUDE.md"     "$DEST/CLAUDE.md"
-link "$SRC/settings.json" "$DEST/settings.json"
+# winner <relative path>  → the last source that has it
+winner() { local w="" s; for s in $SOURCES; do [ -e "$s/$1" ] && w="$s/$1"; done; echo "$w"; }
 
-# 3) Your own skills / agents / commands — linked one by one so other content in ~/.claude stays untouched
-for kind in skills agents commands hooks; do
-  [ -d "$SRC/$kind" ] || continue
-  for item in "$SRC/$kind"/*; do
-    [ -e "$item" ] || continue
-    case "$(basename "$item")" in README.md|.gitkeep) continue ;; esac
-    link "$item" "$DEST/$kind/$(basename "$item")"
+# 2) Single files at the top level (CLAUDE.md, statusline.sh …): last layer wins
+for name in $(for s in $SOURCES; do (cd "$s" && find . -maxdepth 1 -type f ! -name settings.json ! -name plugins.txt ! -name mcp-servers.txt ! -name README.md ! -name .DS_Store | sed 's|^\./||'); done | sort -u); do
+  link "$(winner "$name")" "$DEST/$name"
+done
+
+# 2b) settings.json: baseline deep-merged with every layer's fragment, written as a real file.
+#     A hash of what was written lets snapshot.sh spot later edits (e.g. via /config).
+FRAGS=""; for s in $SOURCES; do [ -f "$s/settings.json" ] && FRAGS="$FRAGS $s/settings.json"; done
+if [ "$FRAGS" = " $SRC/settings.json" ]; then     # no profile fragments: plain link, as before
+  link "$SRC/settings.json" "$DEST/settings.json"
+elif ! command -v jq >/dev/null 2>&1; then
+  echo "  ! jq missing — linked the baseline settings.json without your profile fragments; install jq and re-run"
+  link "$SRC/settings.json" "$DEST/settings.json"
+else
+  # shellcheck disable=SC2086
+  merged="$(jq -s --arg home "$HOME" -f "$SHARED_DIR/lib/merge-settings.jq" $FRAGS)" || { echo "  ✗ settings merge failed"; exit 1; }
+  if [ -f "$DEST/settings.json" ] && [ ! -L "$DEST/settings.json" ] && [ "$(cat "$DEST/settings.json")" = "$merged" ]; then
+    echo "  ✓ $DEST/settings.json (merged, unchanged)"
+  elif [ "$DRY_RUN" = 1 ]; then
+    echo "  [dry-run] write merged $DEST/settings.json from:$FRAGS"
+  else
+    if [ -e "$DEST/settings.json" ] || [ -L "$DEST/settings.json" ]; then
+      mkdir -p "$BACKUP_DIR"; mv "$DEST/settings.json" "$BACKUP_DIR/"; echo "  ! backed up $DEST/settings.json"
+    fi
+    mkdir -p "$DEST" "$STATE_DIR"
+    printf '%s\n' "$merged" > "$DEST/settings.json"
+    shasum -a 256 "$DEST/settings.json" | cut -d' ' -f1 > "$STATE_DIR/settings.sha"
+    echo "  ✓ $DEST/settings.json (merged:$FRAGS)"
+  fi
+fi
+
+# 3) Your own skills / agents / commands / hooks / mods — linked one by one so other content
+#    in ~/.claude stays untouched. Same name in several layers: the last one wins.
+for kind in skills agents commands hooks mods; do
+  for name in $(for s in $SOURCES; do [ -d "$s/$kind" ] && ls -A "$s/$kind"; done | grep -vxE 'README.md|.gitkeep|.DS_Store' | sort -u); do
+    link "$(winner "$kind/$name")" "$DEST/$kind/$name"
   done
 done
 
 # 3b) Skills are an open standard (SKILL.md) - also link them where other agents look
 #     (~/.agents/skills: Codex CLI and the `npx skills` installer), so one copy serves every tool
-if [ "$LINK_SKILLS_FOR_OTHER_AGENTS" = true ] && [ -d "$SRC/skills" ]; then
-  for item in "$SRC/skills"/*; do
-    [ -d "$item" ] || continue
-    link "$item" "$HOME/.agents/skills/$(basename "$item")"
+if [ "$LINK_SKILLS_FOR_OTHER_AGENTS" = true ]; then
+  for name in $(for s in $SOURCES; do [ -d "$s/skills" ] && ls -A "$s/skills"; done | grep -vxE 'README.md|.gitkeep|.DS_Store' | sort -u); do
+    w="$(winner "skills/$name")"; [ -d "$w" ] && link "$w" "$HOME/.agents/skills/$name"
   done
 fi
 
-# 4) Plugins from plugins.txt
-{ grep -Ev '^[[:space:]]*(#|$)' "$SRC/plugins.txt" || true; } | while read -r line; do
+# 4) Plugins from every plugins.txt (baseline + layers)
+lists() { local s; for s in $SOURCES; do [ -f "$s/$1" ] && cat "$s/$1" && echo; done; }
+{ lists plugins.txt | grep -Ev '^[[:space:]]*(#|$)' || true; } | awk '!seen[$0]++' | while read -r line; do
   case "$line" in
     marketplace:*)
       repo="${line#marketplace:}"
@@ -67,8 +104,8 @@ fi
 done
 
 # 5) MCP servers from mcp-servers.txt (user scope; existing names are left alone)
-if [ -f "$SRC/mcp-servers.txt" ]; then
-  { grep -Ev '^[[:space:]]*(#|$)' "$SRC/mcp-servers.txt" || true; } | while read -r name transport rest; do
+if [ -n "$(lists mcp-servers.txt)" ]; then
+  { lists mcp-servers.txt | grep -Ev '^[[:space:]]*(#|$)' || true; } | while read -r name transport rest; do
     [ -n "$rest" ] || { echo "  ! mcp-servers.txt: incomplete line for '$name'"; continue; }
     rest="${rest//\~\//$HOME/}"    # expand ~/ in paths
     if [ "$DRY_RUN" = 1 ]; then echo "  [dry-run] claude mcp add $name ($transport)"; continue; fi

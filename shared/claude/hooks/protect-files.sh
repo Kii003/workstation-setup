@@ -107,7 +107,7 @@ classify() {
   [ "$base" = ".env.tpl" ] && { echo none; return; }
 
   case "$base" in
-    .env|.env.*)                                  echo secret;      return ;;
+    .env|.env.*|*.env)                            echo secret;      return ;;   # *.env: e.g. github.env, service.env
     # Apple Keynote also uses .key, but stores presentations as directory bundles, so a
     # direct file read of one is not a normal operation. Treated as key material.
     *.pem|*.key|*.p12|*.pfx|*.jks|*.keystore|*.ppk|*.kdbx) echo secret; return ;;

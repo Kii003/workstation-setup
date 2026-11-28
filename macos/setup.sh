@@ -5,6 +5,7 @@
 #   ./setup.sh                  run everything
 #   ./setup.sh brew claude      run only these steps
 #   ./setup.sh --dry-run        show what would happen, change nothing
+#   ./setup.sh --profile <dir>  apply your private profile repo on top (see profile.sh)
 #   ./setup.sh --help
 #
 # Idempotent: safe to run as often as you like.
@@ -19,11 +20,14 @@ SHARED_DIR="$REPO_DIR/shared"
 
 source "$MACOS_DIR/config.sh"
 [ -f "$MACOS_DIR/config.local.sh" ] && source "$MACOS_DIR/config.local.sh"
+source "$MACOS_DIR/profile.sh"
+_p="$(profile_arg "$@")"; [ -n "$_p" ] && PROFILE_DIR="$_p"
+load_profile "$PROFILE_DIR" || exit 1
 
 BACKUP_DIR="$HOME/.workstation-setup-backup/$(date +%Y%m%d-%H%M%S)"
 DRY_RUN=0
 FAILED=""
-STEPS="preflight xcode homebrew brew runtimes folders workspace dotfiles claude macos summary"
+STEPS="preflight xcode homebrew brew runtimes folders repos workspace dotfiles claude macos summary"
 
 # ─── Helpers ─────────────────────────────────────────────────
 c_b=$'\033[1;34m'; c_g=$'\033[1;32m'; c_y=$'\033[1;33m'; c_r=$'\033[1;31m'; c_0=$'\033[0m'
@@ -57,6 +61,7 @@ do_preflight() {
   step "Preflight"
   [ "$(uname)" = "Darwin" ] || { echo "This script is for macOS."; exit 1; }
   ok "macOS $(sw_vers -productVersion) on $(uname -m)"
+  [ -n "$PROFILE_DIR" ] && ok "profile $PROFILE_DIR (layers: ${PROFILE_LAYERS:-none})"
   [ "$GIT_EMAIL" = "you@example.com" ] && warn "config.sh still has the example Git identity — edit it (or config.local.sh) first"
   [ "$DRY_RUN" = 1 ] && warn "DRY RUN — nothing will be changed"
   true
@@ -92,6 +97,14 @@ do_brew() {
     printf "\n  %s── %s ──%s\n" "$c_b" "$m" "$c_0"
     run brew bundle --file="$f" || fail "module '$m': some packages failed (scroll up)"
   done
+  local l f
+  for l in $LAYER_DIRS; do
+    for f in "$l"/apps/brew/*.Brewfile; do
+      [ -f "$f" ] || continue
+      printf "\n  %s── profile: %s ──%s\n" "$c_b" "${f#$PROFILE_DIR/}" "$c_0"
+      run brew bundle --file="$f" || fail "profile $(basename "$f"): some packages failed (scroll up)"
+    done
+  done
 }
 
 do_runtimes() {
@@ -113,9 +126,20 @@ do_folders() {
 do_workspace() {
   [ "$INSTALL_WORKSPACE" = true ] || return 0
   step "Claude workspace → $WORKSPACE_ROOT"
-  local src="$SHARED_DIR/workspace" added=0 kept=0 rel
+  local src="$SHARED_DIR/workspace" added=0 kept=0 skipped=0 rel e p l skip d
+  # folders that come from CLONE_REPOS (e.g. your knowledge bases) are never scaffolded
+  local cloned=""
+  for e in $CLONE_REPOS; do p="${e#*|}"; p="${p/#\~/$HOME}"; cloned="$cloned ${p#$WORKSPACE_ROOT/}/"; done
   while IFS= read -r -d '' f; do
     rel="${f#$src/}"
+    case "$rel" in 10_Work/*) rel="$WORK_WORLD/${rel#10_Work/}" ;; esac
+    skip=0
+    for p in $cloned; do case "$rel" in "$p"*) skip=1 ;; esac; done
+    for l in $LAYER_DIRS; do [ -f "$l/workspace/$rel" ] && skip=1; done   # the profile links its own version
+    # never drop template files into an existing repo (e.g. a project you already have)
+    d="$(dirname "$WORKSPACE_ROOT/$rel")"
+    while [ "$skip" = 0 ] && [ "${#d}" -gt "${#WORKSPACE_ROOT}" ]; do [ -e "$d/.git" ] && skip=1; d="$(dirname "$d")"; done
+    [ "$skip" = 1 ] && { skipped=$((skipped+1)); continue; }
     # only the worlds this machine should have (top-level numbered folders); root files and _templates always
     case "$rel" in
       [0-9][0-9]_*/*) [ -z "$WORKSPACE_PARTS" ] || case " $WORKSPACE_PARTS " in *" ${rel%%/*} "*) ;; *) continue ;; esac ;;
@@ -126,7 +150,45 @@ do_workspace() {
     added=$((added+1))
   done < <(find "$src" -type f -print0)
   for s in "$WORKSPACE_ROOT"/*/00_Shared/_secrets; do [ -d "$s" ] && run chmod 700 "$s"; done
-  ok "$added files added, $kept already there (kept as they are)"
+  ok "$added files added, $kept already there (kept as they are), $skipped from repos/profile"
+  link_profile_workspace
+}
+
+# Profile workspace files are LINKED (not copied), so router and world rules stay in sync
+# across machines: edit on one, git pull on the other. Later layers win.
+link_profile_workspace() {
+  local srcs rel s winner
+  srcs="$(layer_sources workspace)"
+  [ -n "$srcs" ] || return 0
+  for rel in $(for s in $srcs; do (cd "$s" && find . -type f ! -name .DS_Store | sed 's|^\./||'); done | sort -u); do
+    case "$rel" in [0-9][0-9]_*/*) [ -z "$WORKSPACE_PARTS" ] || case " $WORKSPACE_PARTS " in *" ${rel%%/*} "*) ;; *) continue ;; esac ;; esac
+    winner=""; for s in $srcs; do [ -f "$s/$rel" ] && winner="$s/$rel"; done
+    link "$winner" "$WORKSPACE_ROOT/$rel"
+  done
+}
+
+do_repos() {
+  [ -n "$CLONE_REPOS" ] || return 0
+  step "Repos"
+  local entry url path
+  for entry in $CLONE_REPOS; do
+    url="${entry%%|*}"; path="${entry#*|}"; path="${path/#\~/$HOME}"
+    if [ -d "$path/.git" ]; then ok "$path (exists)"; repo_hooks "$path"; continue; fi
+    if [ -e "$path" ] && [ -n "$(ls -A "$path" 2>/dev/null)" ]; then
+      warn "$path exists but is not a git repo — not touched. To connect it: cd \"$path\" && git init && git remote add origin $url && git fetch && git reset origin/main"
+      continue
+    fi
+    run mkdir -p "$(dirname "$path")"
+    run git clone "$url" "$path" && ok "$path ← $url" && repo_hooks "$path" || fail "clone $url (private repo? run: gh auth login && gh auth setup-git)"
+  done
+}
+
+# repo_hooks <path>: turn on the repo's own .githooks and point them at the blocklist (git config is per clone)
+repo_hooks() {
+  [ -d "$1/.githooks" ] || return 0
+  run git -C "$1" config core.hooksPath .githooks
+  [ -n "$CLONE_REPOS_BLOCKLIST" ] && run git -C "$1" config hooks.blocklist "${CLONE_REPOS_BLOCKLIST/#\~/$HOME}"
+  true
 }
 
 do_dotfiles() {
@@ -138,7 +200,10 @@ do_dotfiles() {
   link "$SHARED_DIR/dotfiles/gitignore_global" "$HOME/.gitignore_global"
   link "$SHARED_DIR/dotfiles/starship.toml"    "$HOME/.config/starship.toml"
   link "$D/ghostty"           "$HOME/.config/ghostty/config"
-  [ -f "$MACOS_DIR/hammerspoon/init.lua" ] && link "$MACOS_DIR/hammerspoon/init.lua" "$HOME/.hammerspoon/init.lua"
+  local hs="" l
+  [ -f "$MACOS_DIR/hammerspoon/init.lua" ] && hs="$MACOS_DIR/hammerspoon/init.lua"
+  for l in $LAYER_DIRS; do [ -f "$l/hammerspoon/init.lua" ] && hs="$l/hammerspoon/init.lua"; done
+  [ -n "$hs" ] && link "$hs" "$HOME/.hammerspoon/init.lua"
 
   # Machine-specific values are generated, never committed
   local alt_block=""
@@ -165,6 +230,8 @@ EOF
 # generated by workstation-setup
 export WORKSTATION_SETUP_DIR="$REPO_DIR"
 export WORKSPACE_ROOT="$WORKSPACE_ROOT"
+export WORKSTATION_PROFILE_DIR="$PROFILE_DIR"
+export WS_SYNC_REPOS="$(for e in $CLONE_REPOS; do p="${e#*|}"; printf '%s ' "${p/#\~/$HOME}"; done)"
 EOF
   [ -f "$HOME/.zshrc.local" ] || echo "# machine-specific shell config, not in the repo" | write_file "$HOME/.zshrc.local"
 }
@@ -173,7 +240,7 @@ do_claude() {
   [ "$INSTALL_CLAUDE_CODE" = true ] || return 0
   step "Claude Code"
   DRY_RUN="$DRY_RUN" SHARED_DIR="$SHARED_DIR" BACKUP_DIR="$BACKUP_DIR" LINK_SKILLS_FOR_OTHER_AGENTS="$LINK_SKILLS_FOR_OTHER_AGENTS" \
-    bash "$MACOS_DIR/claude.sh" || fail "Claude Code setup"
+    LAYER_DIRS="$LAYER_DIRS" bash "$MACOS_DIR/claude.sh" || fail "Claude Code setup"
 }
 
 do_macos() {
@@ -200,14 +267,17 @@ ${c_y}Next (manual, see README → "After the script"):${c_0}
 EOF
 }
 
-usage() { sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Steps: $STEPS"; }
+usage() { sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; echo; echo "Steps: $STEPS"; }
 
 # ─── Main ────────────────────────────────────────────────────
-ARGS=""
+ARGS=""; skip=0
 for a in "$@"; do
+  [ "$skip" = 1 ] && { skip=0; continue; }
   case "$a" in
     -n|--dry-run) DRY_RUN=1 ;;
     -h|--help) usage; exit 0 ;;
+    --profile) skip=1 ;;
+    --profile=*) ;;
     *) ARGS="$ARGS $a" ;;
   esac
 done

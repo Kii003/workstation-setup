@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 if ($env:Path -notlike "*$HOME\.local\bin*") { $env:Path = "$HOME\.local\bin;$env:Path" }
 
-$Inbox = Resolve-Path (Join-Path $PSScriptRoot "../../../00_Knowledge-Base/01-inbox") -ErrorAction SilentlyContinue
+$Inbox = Resolve-Path (Join-Path $PSScriptRoot "../../../00_AI-Knowledge-Base/01-inbox") -ErrorAction SilentlyContinue
 if (-not $Inbox) { throw "knowledge-base inbox not found" }
 $Today = Get-Date -Format "yyyy-MM-dd"
 $State = Join-Path $PSScriptRoot "state"

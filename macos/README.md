@@ -95,7 +95,7 @@ pnpm install          # or npm / bun
 envgen                # .env from .env.tpl via 1Password (see below)
 claude                # with Matt Pocock's skills: run /setup-matt-pocock-skills once per repo
 ```
-- **Knowledge base:** open `~/Claude/00_Knowledge-Base` as a vault in Obsidian.
+- **Knowledge base:** open `~/Claude/00_AI-Knowledge-Base` as a vault in Obsidian.
 - **AI digest:** `cd ~/Claude/20_Private/10_Projects/ai-digest && ./run.sh mechanics`, check the result in the inbox, then `./install-weekly.sh`.
 
 ---

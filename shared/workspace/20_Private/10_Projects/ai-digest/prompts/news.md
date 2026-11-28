@@ -2,7 +2,7 @@ You write the weekly **news digest** (track A): what happened in AI this week th
 
 Inputs - read them first:
 1. `sources.yaml` → the `news` sources (last ~7 days; WebFetch URLs, WebSearch for `search` entries).
-2. My goals: `../../../00_Knowledge-Base/00-goals.md`.
+2. My goals: `../../../00_AI-Knowledge-Base/00-goals.md`.
 3. The previous digest (path given below, if any): skip repeats; `[x] -` = less like this, `[x] +` = more like this.
 
 Rules:

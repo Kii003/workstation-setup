@@ -25,6 +25,7 @@ Get-ChildItem $dest -Recurse -File -Filter *.md | ForEach-Object {
   [IO.File]::WriteAllText($_.FullName, $t)
 }
 git -C $dest init -q
+git -C $dest config core.hooksPath .githooks     # secret scan before every commit (.githooks/pre-commit, runs in Git Bash)
 git -C $dest add -A
 git -C $dest -c commit.gpgsign=false commit -q -m "Initial project scaffold"
 

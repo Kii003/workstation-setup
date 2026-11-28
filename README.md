@@ -19,10 +19,13 @@ Fork it, edit one config file, keep it in sync as your setup evolves. Next machi
 - **Git** — good defaults, GitHub CLI auth, optional automatic second identity (e.g. work vs. personal) by folder.
 - **Claude Code** — official native installer, a global `CLAUDE.md`, secret protection (deny rules + a tested `protect-files` hook that fails closed), writes outside the project blocked, a critic subagent, plugins (e.g. [Matt Pocock's skills](https://github.com/mattpocock/skills)) and vetted MCP servers installed from lists.
 - **Skills for every agent** — your `SKILL.md` skills are linked for Claude Code *and* `~/.agents/skills` (Codex and other tools that follow the open skills standard). One copy, every tool.
-- **Claude workspace** — `~/Claude` with a router, separate work/private "worlds", a knowledge base following [Karpathy's LLM Wiki](shared/workspace/00_Knowledge-Base/05-practices/llm-wiki-pattern.md) pattern, and a project template where every project is a small compiled wiki around its code. `new-project` scaffolds one in a second. Includes **ai-digest**: a weekly headless Claude run that files AI changes into the knowledge-base inbox, so your rules don't go stale. → [`shared/workspace/README.md`](shared/workspace/README.md)
+- **Claude workspace** — `~/Claude` with a router, separate work/private "worlds", a knowledge base following [Karpathy's LLM Wiki](shared/workspace/00_AI-Knowledge-Base/05-practices/llm-wiki-pattern.md) pattern, and a project template where every project is a small compiled wiki around its code. `new-project` scaffolds one in a second. Includes **ai-digest**: a weekly headless Claude run that files AI changes into the knowledge-base inbox, so your rules don't go stale. → [`shared/workspace/README.md`](shared/workspace/README.md)
 - **Secrets out of plain-text `.env`** — templates that reference your password manager, generated on demand.
 - **OS settings** — Finder/Explorer, Dock/Taskbar, keyboard, trackpad, screenshots, dark mode.
-- **Snapshot script** — pulls new apps, extensions and skills from a running machine back into the repo, so the next setup is always current.
+- **Several machines, one setup** — keep this template public and generic, put *your* deviations in a small private **profile** repo (Claude config fragments, hooks, extra apps, workspace rules), applied as layers per machine: e.g. `common + mac-work` on the laptop, `common + windows-private` on the home PC. → [Profiles](#profiles-several-machines)
+- **Knowledge bases on every machine** — an AI wiki and a personal knowledge base (`core.md` about you loads in every Claude session), each a private git repo the setup clones into place; `kb-sync` keeps them in sync.
+- **Secret scan before every commit** — every new project gets a `.githooks/pre-commit` with [betterleaks](https://github.com/betterleaks/betterleaks) (pinned version + checksum, optional blocklist for words that must never leak) and a CI workflow that scans the full history.
+- **Snapshot script** — pulls new apps (incl. ones installed by hand), extensions, plugins and skills from a running machine back into the repo or your profile, and tells you when `~/.claude/settings.json` drifted, so the next setup is always current.
 
 Safe by design: idempotent (run it as often as you want), `--dry-run` mode, and it **never deletes** anything — files it replaces are moved to a backup folder.
 
@@ -42,7 +45,7 @@ Safe by design: idempotent (run it as often as you want), `--dry-run` mode, and 
 | [`macos/brew/*.Brewfile`](macos/brew/) | add/remove apps in each module |
 | [`shared/claude/CLAUDE.md`](shared/claude/CLAUDE.md) | your global instructions for Claude Code |
 | [`shared/claude/plugins.txt`](shared/claude/plugins.txt) | Claude Code plugins to install |
-| [`shared/claude/mcp-servers.txt`](shared/claude/mcp-servers.txt) | MCP servers to add — vet them first ([checklist](shared/workspace/00_Knowledge-Base/05-practices/mcp-vetting.md)) |
+| [`shared/claude/mcp-servers.txt`](shared/claude/mcp-servers.txt) | MCP servers to add — vet them first ([checklist](shared/workspace/00_AI-Knowledge-Base/05-practices/mcp-vetting.md)) |
 | [`shared/claude/skills/`](shared/claude/skills/) | your own skills |
 | [`shared/workspace/`](shared/workspace/) | router, world rules, knowledge base, project template |
 
@@ -84,17 +87,20 @@ workstation-setup/
 │   │   ├── plugins.txt        # plugins to install
 │   │   ├── mcp-servers.txt    # MCP servers to add (vetted, commented by default)
 │   │   └── skills/            # your own skills
+│   ├── lib/merge-settings.jq  # settings.json deep merge (baseline + profile layers)
 │   ├── workspace/             → ~/Claude (copied once, never overwritten)
 │   │   ├── CLAUDE.md          # router
-│   │   ├── 00_Knowledge-Base/ # Karpathy LLM wiki
+│   │   ├── 00_AI-Knowledge-Base/ # Karpathy LLM wiki
+│   │   ├── 00_Personal-Knowledge-Base/ # about you; core.md loads in every session
 │   │   ├── 10_Work/ 20_Private/   # worlds with their own rules + secrets
 │   │   ├── 20_Private/10_Projects/ai-digest/   # weekly AI digest → knowledge-base inbox
-│   │   ├── _templates/        # project / skill / agent
+│   │   ├── _templates/        # project (incl. .githooks/pre-commit + secret-scan CI) / skill / agent
 │   │   └── new-project.sh/.ps1
 │   └── templates/env.tpl      # .env template referencing 1Password
 ├── macos/
 │   ├── setup.sh               # entry point
 │   ├── config.sh              # ← your settings
+│   ├── profile.sh             # profile/layer loading
 │   ├── brew/*.Brewfile        # app/tool modules
 │   ├── dotfiles/              # zshrc, gitconfig, ghostty
 │   ├── defaults.sh            # macOS settings
@@ -117,6 +123,40 @@ workstation-setup/
 
 ---
 
+## Profiles (several machines)
+
+Without a profile you fork this repo and edit `config.sh`. With several machines that drifts — so instead keep this repo as the engine and put only your own things into a **private profile repo**:
+
+```
+my-profile/
+├── macos/config.local.sh        PROFILE_LAYERS="common mac", Git identity, modules, CLONE_REPOS …
+├── windows/config.local.ps1     $ProfileLayers = @("common", "windows"), …
+└── layers/<layer>/
+    ├── claude/                  CLAUDE.md, settings.json (fragment), hooks/, skills/, mods/, plugins.txt, statusline.sh
+    ├── workspace/               files linked into ~/Claude (router, world rules, project index)
+    ├── apps/brew/*.Brewfile     extra Mac apps          apps/winget/*.txt   extra Windows apps
+    └── hammerspoon/ autohotkey/ your scripts
+```
+
+```bash
+./setup.sh --profile ~/path/to/my-profile                 # macOS
+.\setup.ps1 -ProfileDir ~\path\to\my-profile             # Windows
+# fresh PC, one line (installs gh, signs in, clones both):
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Kii003/workstation-setup/main/windows/bootstrap.ps1))) -ProfileRepo https://github.com/<you>/<your-profile>
+```
+
+How layers combine (later layers win):
+| What | Rule |
+|---|---|
+| Single files (`CLAUDE.md`, `statusline.sh`, workspace files) | last layer wins, **linked** — edit once, `git pull` on the other machine |
+| `skills/ agents/ hooks/ commands/ mods/` | union, each item linked |
+| `settings.json` | **deep-merged** over the baseline (`shared/lib/merge-settings.jq`): objects merge, arrays add up — the baseline's deny rules and hooks always stay. Written as a file; snapshot reports local edits (e.g. via `/config`). |
+| `plugins.txt`, `mcp-servers.txt`, app lists | concatenated |
+
+Rule of thumb: generic improvements → this repo (public). Anything about *you* → the profile (private). Company content → neither.
+
+---
+
 ## Keeping it up to date
 
 On a machine that's already set up:
@@ -134,7 +174,7 @@ git remote add template https://github.com/<template-owner>/workstation-setup.gi
 git fetch template && git merge template/main
 ```
 
-Keep personal values in `macos/config.local.sh` / `windows/config.local.ps1` (gitignored, same variables as `config.sh`) to avoid merge conflicts.
+Keep personal values in `macos/config.local.sh` / `windows/config.local.ps1` (gitignored, same variables as `config.sh`) to avoid merge conflicts — or, with more than one machine, in a [profile repo](#profiles-several-machines).
 
 ---
 

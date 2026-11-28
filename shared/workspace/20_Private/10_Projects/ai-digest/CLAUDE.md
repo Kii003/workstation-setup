@@ -1,7 +1,7 @@
 # ai-digest
 
 ## What this is
-Weekly digest of AI changes, filed into the knowledge-base inbox (`../../../00_Knowledge-Base/01-inbox/`). Part of the freshness loop (`00_Knowledge-Base/06-setup/freshness-loop.md`): sources → digest → "ingest" → wiki → templates/rules.
+Weekly digest of AI changes, filed into the knowledge-base inbox (`../../../00_AI-Knowledge-Base/01-inbox/`). Part of the freshness loop (`00_AI-Knowledge-Base/06-setup/freshness-loop.md`): sources → digest → "ingest" → wiki → templates/rules.
 Two tracks: **mechanics** (B: should I work differently?) and **news** (A: what happened?).
 
 ## Stack
