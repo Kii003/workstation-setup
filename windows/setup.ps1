@@ -245,6 +245,9 @@ function Do-Workspace {
     $dst = Join-Path $WorkspaceRoot $rel
     foreach ($c in $cloned) { if ($dst.StartsWith($c + "\", [StringComparison]::OrdinalIgnoreCase) -or $dst.StartsWith($c + "/", [StringComparison]::OrdinalIgnoreCase)) { $skipped++; return } }
     foreach ($l in $LayerDirs) { if (Test-Path (Join-Path (Join-Path $l "workspace") $rel)) { $skipped++; return } }   # the profile links its own version
+    # never drop template files into an existing repo (e.g. a project you already have)
+    $d = Split-Path $dst
+    while ($d.Length -gt $WorkspaceRoot.Length) { if (Test-Path (Join-Path $d ".git")) { $skipped++; return }; $d = Split-Path $d }
     if (Test-Path $dst) { $kept++; return }
     if ($DryRun) { $added++; return }
     New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null

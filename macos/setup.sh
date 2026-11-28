@@ -126,7 +126,7 @@ do_folders() {
 do_workspace() {
   [ "$INSTALL_WORKSPACE" = true ] || return 0
   step "Claude workspace → $WORKSPACE_ROOT"
-  local src="$SHARED_DIR/workspace" added=0 kept=0 skipped=0 rel e p l skip
+  local src="$SHARED_DIR/workspace" added=0 kept=0 skipped=0 rel e p l skip d
   # folders that come from CLONE_REPOS (e.g. your knowledge bases) are never scaffolded
   local cloned=""
   for e in $CLONE_REPOS; do p="${e#*|}"; p="${p/#\~/$HOME}"; cloned="$cloned ${p#$WORKSPACE_ROOT/}/"; done
@@ -136,6 +136,9 @@ do_workspace() {
     skip=0
     for p in $cloned; do case "$rel" in "$p"*) skip=1 ;; esac; done
     for l in $LAYER_DIRS; do [ -f "$l/workspace/$rel" ] && skip=1; done   # the profile links its own version
+    # never drop template files into an existing repo (e.g. a project you already have)
+    d="$(dirname "$WORKSPACE_ROOT/$rel")"
+    while [ "$skip" = 0 ] && [ "${#d}" -gt "${#WORKSPACE_ROOT}" ]; do [ -e "$d/.git" ] && skip=1; d="$(dirname "$d")"; done
     [ "$skip" = 1 ] && { skipped=$((skipped+1)); continue; }
     # only the worlds this machine should have (top-level numbered folders); root files and _templates always
     case "$rel" in
