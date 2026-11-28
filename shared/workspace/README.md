@@ -8,7 +8,7 @@ One folder for everything you do with Claude Code — copied to `~/Claude` by th
 ```
 ~/Claude/
 ├── CLAUDE.md                 ROUTER - auto-loads in every session below ~/Claude: worlds, projects, conventions
-├── 00_Knowledge-Base/        AI wiki (Karpathy): inbox → compiled pages → dashboard + log
+├── 00_AI-Knowledge-Base/        AI wiki (Karpathy): inbox → compiled pages → dashboard + log
 ├── 10_Work/                  WORK world - own accounts, secrets, rules (CLAUDE.md)
 │   ├── 00_Shared/_secrets/   the only secret store for work
 │   ├── 10_Projects/          real projects (or one numbered folder per area)
@@ -45,16 +45,16 @@ cd ~/Claude/20_Private/80_Labs/weather-bot && claude
 # ... work ...
 "wrap up"        # Claude compiles docs/where-we-are.md, appends docs/log.md
 ```
-Knowledge base: `kb`, then `claude` → "ingest" / "query …" / "lint". To browse it, open `00_Knowledge-Base` as a vault in **Obsidian** (links and frontmatter are Obsidian-compatible: graph view, Dataview).
+Knowledge base: `kb`, then `claude` → "ingest" / "query …" / "lint". To browse it, open `00_AI-Knowledge-Base` as a vault in **Obsidian** (links and frontmatter are Obsidian-compatible: graph view, Dataview).
 
 ## Staying current: ai-digest
-`20_Private/10_Projects/ai-digest` runs Claude Code headless once a week (read-only web tools), checks changelogs and release notes against your setup, and files two short digests into `00_Knowledge-Base/01-inbox/`. You "ingest" them; proposals become tasks only after they're verified. Start with `./run.sh mechanics`, then `./install-weekly.sh` (Windows: `.\run.ps1`, `.\install-weekly.ps1`). Details: `00_Knowledge-Base/06-setup/freshness-loop.md`.
+`20_Private/10_Projects/ai-digest` runs Claude Code headless once a week (read-only web tools), checks changelogs and release notes against your setup, and files two short digests into `00_AI-Knowledge-Base/01-inbox/`. You "ingest" them; proposals become tasks only after they're verified. Start with `./run.sh mechanics`, then `./install-weekly.sh` (Windows: `.\run.ps1`, `.\install-weekly.ps1`). Details: `00_AI-Knowledge-Base/06-setup/freshness-loop.md`.
 
 ## First steps after setup
 1. Fill in the router (`CLAUDE.md`): your GitHub/hosting per world.
 2. Fill in the world files (`10_Work/CLAUDE.md`, `20_Private/CLAUDE.md`): accounts, company rules, record limits.
-3. Language and goals in `00_Knowledge-Base/CLAUDE.md` and `00-goals.md`.
+3. Language and goals in `00_AI-Knowledge-Base/CLAUDE.md` and `00-goals.md`.
 4. Move existing projects into the right world, add a router line for each.
 5. Run the digest once (`ai-digest/run.sh mechanics`), then schedule it.
 
-Background: `00_Knowledge-Base/05-practices/llm-wiki-pattern.md` and `project-standard.md`.
+Background: `00_AI-Knowledge-Base/05-practices/llm-wiki-pattern.md` and `project-standard.md`.

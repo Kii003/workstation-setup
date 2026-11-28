@@ -39,7 +39,18 @@ if (Test-Cmd eza) {
 }
 function reload { . $PROFILE }
 function p  { Set-Location $env:WORKSPACE_ROOT }                          # jump to the Claude workspace
-function kb { Set-Location (Join-Path $env:WORKSPACE_ROOT "00_Knowledge-Base") }   # knowledge base
+function kb { Set-Location (Join-Path $env:WORKSPACE_ROOT "00_AI-Knowledge-Base") }   # AI knowledge base
+function me { Set-Location (Join-Path $env:WORKSPACE_ROOT "00_Personal-Knowledge-Base") }   # personal knowledge base
+# kb-sync: pull + push every repo from $CloneRepos (knowledge bases ...) and the setup/profile repos
+function kb-sync {
+  $repos = @(($env:WS_SYNC_REPOS -split ";") + $env:WORKSTATION_SETUP_DIR + $env:WORKSTATION_PROFILE_DIR) | Where-Object { $_ -and (Test-Path (Join-Path $_ ".git")) }
+  foreach ($r in $repos) {
+    Write-Host "== $r" -ForegroundColor Cyan
+    git -C $r pull --rebase --autostash
+    if ($LASTEXITCODE -eq 0) { git -C $r push 2>$null }
+    git -C $r status -sb | Select-Object -First 5
+  }
+}
 function dl { Set-Location "$HOME\Downloads" }
 function which($name) { Get-Command $name -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source }
 

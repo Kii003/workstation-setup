@@ -69,7 +69,7 @@ cd ~\code\workstation-setup\windows
 - **PowerToys:** restore your backup ([`powertoys/README.md`](powertoys/README.md))
 - **AutoHotkey:** your `main.ahk` is already in Startup if it's in [`autohotkey/`](autohotkey/)
 - **Taskbar:** unpin what you don't click daily — `Alt+Space` (PowerToys Run) or `Win` + typing handles the rest
-- **Knowledge base:** open `~\Claude\00_Knowledge-Base` as a vault in Obsidian.
+- **Knowledge base:** open `~\Claude\00_AI-Knowledge-Base` as a vault in Obsidian.
 - **AI digest:** `cd ~\Claude\20_Private\10_Projects\ai-digest; .\run.ps1 mechanics`, check the result in the inbox, then `.\install-weekly.ps1`.
 
 ---

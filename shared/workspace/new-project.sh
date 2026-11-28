@@ -22,6 +22,8 @@ find "$dest" -type f \( -name '*.md' \) -print0 | while IFS= read -r -d '' f; do
   sed -i.bak -e "s/{{PROJECT}}/$name/g" -e "s/{{DATE}}/$today/g" "$f" && rm -f "$f.bak"
 done
 git -C "$dest" init -q
+git -C "$dest" config core.hooksPath .githooks     # secret scan before every commit (.githooks/pre-commit)
+chmod +x "$dest/.githooks/pre-commit"
 git -C "$dest" add -A
 git -C "$dest" -c commit.gpgsign=false commit -q -m "Initial project scaffold"
 

@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# ═════════════════════════════════════════════════════════════
+# pre-commit: blocks a commit that contains a secret (betterleaks)
+# and, optionally, words that must never land in this repo (blocklist).
+#
+# Install in a repo:   git config core.hooksPath .githooks
+#   (new-project does this for every new project)
+# Optional blocklist:  git config hooks.blocklist /path/to/blocklist.txt
+#   one term per line, case-insensitive, '#' comments — e.g. a company name
+#   that must not leak into a private knowledge base.
+#
+# Works on macOS, Linux and Windows (Git Bash). Needs git + curl.
+# Never bypass it with --no-verify: fix the finding instead.
+# ═════════════════════════════════════════════════════════════
+set -u
+
+BL_VERSION="1.10.1"
+# sha256 from the release's checksums.txt (verified 2026-11-28)
+bl_sha() {
+  case "$1" in
+    darwin_arm64)  echo ca91eb3b006f15478411f235b5e2712fb15cea74f6701ebadc2364efe0af1403 ;;
+    darwin_x64)    echo 1ae2e3885d161918d8ad2e911e205e73f0d9ffba52c85b38126586c52d355ef4 ;;
+    linux_arm64)   echo 62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf ;;
+    linux_x64)     echo c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e ;;
+    windows_arm64) echo f93d26dfc7b939f967c74e3f908b44faec1b1cb6ffb29c75c0a1d7e713ab8f70 ;;
+    windows_x64)   echo 53d4b37635a999992fb8e1d79f8215279315cbb3b4139314289b69407e79143d ;;
+  esac
+}
+
+warn() { printf '⚠️  %s\n' "$*" >&2; }
+block() { printf '\n❌ COMMIT BLOCKED — %s\n\n' "$*" >&2; exit 1; }
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+
+repo_root="$(git rev-parse --show-toplevel)"
+
+# ─── 1. Blocklist (optional) ─────────────────────────────────
+list="$(git config --get hooks.blocklist 2>/dev/null || true)"
+list="${list/#\~/$HOME}"
+if [ -n "$list" ]; then
+  if [ ! -f "$list" ]; then
+    block "hooks.blocklist points to $list, which does not exist. Fix the path (git config hooks.blocklist …) — the check fails closed."
+  fi
+  terms="$(grep -Ev '^[[:space:]]*(#|$)' "$list" || true)"
+  if [ -n "$terms" ]; then
+    # only lines this commit adds, so old history doesn't block new work
+    hits="$(git diff --cached -U0 --no-color | grep -E '^\+[^+]' | grep -iF -f <(printf '%s\n' "$terms") || true)"
+    if [ -n "$hits" ]; then
+      printf '%s\n' "$hits" | head -20 >&2
+      block "the lines above contain terms from your blocklist ($list). Generalise or remove them, then commit again."
+    fi
+  fi
+fi
+
+# ─── 2. Secret scan ──────────────────────────────────────────
+os='' arch='' ext='tar.gz' exe=''
+case "$(uname -s)" in
+  Darwin) os=darwin ;;
+  Linux)  os=linux ;;
+  MINGW*|MSYS*|CYGWIN*) os=windows; ext=zip; exe=.exe ;;
+esac
+case "$(uname -m)" in
+  x86_64|amd64)  arch=x64 ;;
+  arm64|aarch64) arch=arm64 ;;
+esac
+
+BIN_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/betterleaks/$BL_VERSION"
+BIN="$BIN_DIR/betterleaks$exe"
+
+if [ ! -x "$BIN" ] && command -v betterleaks >/dev/null 2>&1 \
+   && betterleaks version 2>/dev/null | grep -qx "$BL_VERSION"; then
+  BIN="$(command -v betterleaks)"
+fi
+
+if [ ! -x "$BIN" ] && [ -n "$os" ] && [ -n "$arch" ]; then
+  asset="betterleaks_${BL_VERSION}_${os}_${arch}.${ext}"
+  want="$(bl_sha "${os}_${arch}")"
+  tmp="$(mktemp -d)"
+  echo "Downloading betterleaks $BL_VERSION (one-time)…"
+  if curl -fsSL --connect-timeout 10 -o "$tmp/$asset" \
+       "https://github.com/betterleaks/betterleaks/releases/download/v${BL_VERSION}/${asset}"; then
+    if [ "$(sha256 "$tmp/$asset")" != "$want" ]; then
+      rm -rf "$tmp"
+      block "the downloaded scanner does not match its pinned checksum. Not running it. Check your network, then try again."
+    fi
+    mkdir -p "$BIN_DIR"
+    if [ "$ext" = zip ]; then
+      if command -v unzip >/dev/null 2>&1; then unzip -q -o "$tmp/$asset" -d "$tmp"
+      else powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$tmp/$asset")' -DestinationPath '$(cygpath -w "$tmp")' -Force" >/dev/null 2>&1; fi
+    else
+      tar -xzf "$tmp/$asset" -C "$tmp"
+    fi
+    [ -f "$tmp/betterleaks$exe" ] && mv "$tmp/betterleaks$exe" "$BIN" && chmod +x "$BIN"
+  fi
+  rm -rf "$tmp"
+fi
+
+if [ ! -x "$BIN" ]; then
+  # Fail open on purpose: being offline must not stop you from committing.
+  # The CI workflow (secret-scan.yml) re-checks the full history on every push.
+  warn "betterleaks could not be downloaded (offline?). Commit allowed without a secret scan."
+  exit 0
+fi
+
+set --
+[ -f "$repo_root/.betterleaks.toml" ] && set -- -c "$repo_root/.betterleaks.toml"
+"$BIN" git --staged --no-banner --redact -v --exit-code 99 "$@" "$repo_root"
+status=$?
+
+case "$status" in
+  0) exit 0 ;;
+  99) block "betterleaks found something that looks like a secret (see above).
+   1. Remove the value from the file.
+   2. Put it in .env (gitignored) or your password manager instead.
+   3. In .env.example, keep only a placeholder like  MY_API_KEY=your-key-here
+   4. Commit again. If the key was ever pushed, rotate it." ;;
+  *) warn "betterleaks had a technical problem (exit $status) — this is not a finding. Commit allowed; CI re-checks."; exit 0 ;;
+esac

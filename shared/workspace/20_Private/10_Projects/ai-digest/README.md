@@ -1,6 +1,6 @@
 # ai-digest
 
-Weekly AI digest → `00_Knowledge-Base/01-inbox/`. Two tracks:
+Weekly AI digest → `00_AI-Knowledge-Base/01-inbox/`. Two tracks:
 
 | | Mechanics (B) | News (A) |
 |---|---|---|

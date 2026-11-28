@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"   # launchd has a minimal PATH
 
-INBOX="$(cd ../../../00_Knowledge-Base/01-inbox 2>/dev/null && pwd)" || { echo "knowledge-base inbox not found"; exit 1; }
+INBOX="$(cd ../../../00_AI-Knowledge-Base/01-inbox 2>/dev/null && pwd)" || { echo "knowledge-base inbox not found"; exit 1; }
 TODAY="$(date +%Y-%m-%d)"
 mkdir -p state
 

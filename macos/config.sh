@@ -4,7 +4,14 @@
 # Tip: keep personal values in config.local.sh (same variables,
 # loaded after this file). It is gitignored, so you can pull
 # template updates without merge conflicts.
+#
+# Several machines? Put your values in a private PROFILE repo
+# instead (see macos/profile.sh) and run ./setup.sh --profile <dir>.
 # ═════════════════════════════════════════════════════════════
+
+# ─── Profile (optional) ──────────────────────────────────────
+PROFILE_DIR=""          # path to your private profile repo; or pass --profile <dir>
+PROFILE_LAYERS=""       # set inside the profile's macos/config.local.sh, e.g. "common mac"
 
 # ─── Git identity ────────────────────────────────────────────
 GIT_NAME="Your Name"
@@ -29,9 +36,16 @@ MISE_GLOBALS="node@lts python@3.12 pnpm@latest"
 # The Claude workspace: router, knowledge base, work/private worlds, project template
 # (shared/workspace/ → copied here once, never overwritten). All your projects live inside it.
 WORKSPACE_ROOT="$HOME/Claude"
+WORK_WORLD="10_Work"                     # folder name of the work world, e.g. "10_Acme"
 # Which top-level workspace folders this machine gets. Empty = all.
-# Example for a private-only machine: "00_Knowledge-Base 20_Private 30_Skills"
+# Example for a private-only machine: "00_AI-Knowledge-Base 00_Personal-Knowledge-Base 20_Private 30_Skills"
 WORKSPACE_PARTS=""
+# Repos cloned into place if the folder is missing: "<git-url>|<path> <git-url>|<path>"
+# e.g. your knowledge bases, so every machine has the same ones.
+CLONE_REPOS=""
+# Your own skills/agents snapshot.sh should NOT copy into the repo/profile
+# (e.g. ones with company content that must stay on this machine)
+SNAPSHOT_SKIP=""
 EXTRA_DIRS=""                                    # any other folders, e.g. "$HOME/Work/Docs"
 SCREENSHOTS_DIR="$HOME/Pictures/Screenshots"     # instead of cluttering the Desktop
 

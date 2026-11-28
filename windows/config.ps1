@@ -4,7 +4,15 @@
 # Tip: keep personal values in config.local.ps1 (same variables,
 # loaded after this file). It is gitignored, so you can pull
 # template updates without merge conflicts.
+#
+# Several machines? Put your values in a private PROFILE repo
+# instead (see macos/profile.sh for the layout) and run
+#   .\setup.ps1 -ProfileDir <dir>
 # =============================================================
+
+# --- Profile (optional) --------------------------------------
+$ProfileDir    = ""     # path to your private profile repo; or pass -ProfileDir
+$ProfileLayers = @()    # set inside the profile's windows\config.local.ps1, e.g. @("common", "windows")
 
 # --- Git identity --------------------------------------------
 $GitName  = "Your Name"
@@ -29,10 +37,15 @@ $MiseGlobals = @("node@lts", "python@3.12", "pnpm@latest")
 # The Claude workspace: router, knowledge base, work/private worlds, project template
 # (shared\workspace\ -> copied here once, never overwritten). All your projects live inside it.
 $WorkspaceRoot = "$HOME\Claude"
+$WorkWorld     = "10_Work"                 # folder name of the work world, e.g. "10_Acme"
 # Which top-level workspace folders this machine gets. Empty = all.
-# Example for a private-only machine: @("00_Knowledge-Base", "20_Private", "30_Skills")
+# Example for a private-only machine: @("00_AI-Knowledge-Base", "00_Personal-Knowledge-Base", "20_Private", "30_Skills")
 $WorkspaceParts = @()
-$ExtraDirs     = @()                       # any other folders, e.g. @("$HOME\Work\Docs")
+# Repos cloned into place if the folder is missing: @("<git-url>|<path>", ...)
+# e.g. your knowledge bases, so every machine has the same ones.
+$CloneRepos    = @()
+$ExtraDirs     = @()
+$SnapshotSkip  = @()                       # own skills/agents snapshot.ps1 must NOT copy (e.g. company content)                       # any other folders, e.g. @("$HOME\Work\Docs")
 
 # --- Steps ---------------------------------------------------
 $InstallClaudeCode   = $true    # CLI + shared\claude config, hooks, agents, plugins

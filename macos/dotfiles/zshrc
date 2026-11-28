@@ -44,7 +44,18 @@ has bat && alias cat="bat --paging=never"
 alias reload="source ~/.zshrc"
 
 alias p='cd "$WORKSPACE_ROOT"'                   # jump to the Claude workspace
-alias kb='cd "$WORKSPACE_ROOT/00_Knowledge-Base"' # knowledge base
+alias kb='cd "$WORKSPACE_ROOT/00_AI-Knowledge-Base"' # AI knowledge base
+alias me='cd "$WORKSPACE_ROOT/00_Personal-Knowledge-Base"' # personal knowledge base
+# kb-sync: pull + push every repo from CLONE_REPOS (knowledge bases …) and the setup/profile repos
+kb-sync() {
+  local r
+  for r in ${=WS_SYNC_REPOS} $WORKSTATION_SETUP_DIR $WORKSTATION_PROFILE_DIR; do
+    [ -d "$r/.git" ] || continue
+    print -P "%F{blue}== ${r/#$HOME/~}%f"
+    git -C "$r" pull --rebase --autostash && git -C "$r" push 2>/dev/null
+    git -C "$r" status -sb | head -5
+  done
+}
 alias dl="cd ~/Downloads"
 
 # git

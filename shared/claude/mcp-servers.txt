@@ -4,7 +4,7 @@
 #   <name>  stdio  <command> [args...]       local server
 #
 # Every entry is commented out on purpose: vet a server before you enable it.
-# Checklist: ~/Claude/00_Knowledge-Base/05-practices/mcp-vetting.md
+# Checklist: ~/Claude/00_AI-Knowledge-Base/05-practices/mcp-vetting.md
 #   - source repository linked and alive? official publisher namespace?
 #   - more than one release, updated in the last ~3 months?
 #   - what can it read/write, and with whose credentials?

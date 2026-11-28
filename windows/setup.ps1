@@ -5,6 +5,7 @@
 #   .\setup.ps1 -Steps apps,claude     run only these steps
 #   .\setup.ps1 -Steps check           verify every winget ID in your modules exists
 #   .\setup.ps1 -DryRun                show what would happen, change nothing
+#   .\setup.ps1 -ProfileDir <dir>      apply your private profile repo on top
 #
 # Run from a NORMAL PowerShell window. It asks for admin rights once
 # (one UAC prompt) for the parts that need it.
@@ -17,8 +18,10 @@ param(
   [string[]]$Steps,
   [switch]$DryRun,
   [switch]$Help,
+  [string]$ProfileDir,  # private profile repo (overrides $ProfileDir from config)
   [switch]$Elevated     # internal: set when the script re-launches itself as admin
 )
+$ProfileArg = $ProfileDir
 
 $WinDir    = $PSScriptRoot
 $RepoDir   = Split-Path $WinDir -Parent
@@ -26,12 +29,25 @@ $SharedDir = Join-Path $RepoDir "shared"
 . "$WinDir\config.ps1"
 if (Test-Path "$WinDir\config.local.ps1") { . "$WinDir\config.local.ps1" }
 
+# --- Profile: <profile>\windows\config.local.ps1 + <profile>\layers\<layer>\... --------
+if ($ProfileArg) { $ProfileDir = $ProfileArg }
+$LayerDirs = @()
+if ($ProfileDir) {
+  if (-not (Test-Path $ProfileDir)) { Write-Host "Profile not found: $ProfileDir" -ForegroundColor Red; exit 1 }
+  $ProfileDir = (Resolve-Path $ProfileDir).Path
+  if (Test-Path "$ProfileDir\windows\config.local.ps1") { . "$ProfileDir\windows\config.local.ps1" }
+  foreach ($l in $ProfileLayers) {
+    $d = Join-Path $ProfileDir "layers\$l"
+    if (Test-Path $d) { $LayerDirs += $d } else { Write-Host "  [!]  profile layer '$l' not found in $ProfileDir\layers" -ForegroundColor Yellow }
+  }
+}
+
 $Stamp     = Get-Date -Format "yyyyMMdd-HHmmss"
 $BackupDir = "$HOME\.workstation-setup-backup\$Stamp"
 $AdminLog  = "$env:TEMP\workstation-setup-admin.log"
 $AdminFail = "$env:TEMP\workstation-setup-admin.failed"
 $script:Failed = @()
-$AllSteps = @("preflight", "admin", "apps", "vscode", "runtimes", "folders", "workspace", "dotfiles", "terminal", "claude", "tweaks", "summary")
+$AllSteps = @("preflight", "admin", "apps", "vscode", "runtimes", "folders", "repos", "workspace", "dotfiles", "terminal", "claude", "tweaks", "summary")
 
 # --- Helpers -------------------------------------------------
 function Step($t) { Write-Host ""; Write-Host "==> $t" -ForegroundColor Cyan }
@@ -96,12 +112,19 @@ function Write-TextFile($path, $content) {
 
 function Get-Modules { $AppModules | Where-Object { $_ -ne "vscode" } }
 
+# Module files to install: the enabled modules + every profile layer's apps\winget\*.txt
+function Get-ModuleFiles {
+  foreach ($m in Get-Modules) { "$WinDir\apps\$m.txt" }
+  foreach ($l in $LayerDirs) { Get-ChildItem "$l\apps\winget\*.txt" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } }
+}
+
 # --- Steps ---------------------------------------------------
 function Do-Preflight {
   Step "Preflight"
   if ($env:OS -ne "Windows_NT") { Write-Host "This script is for Windows."; exit 1 }
   Ok ("Windows " + [Environment]::OSVersion.Version + ", PowerShell " + $PSVersionTable.PSVersion)
   if (-not (Has winget)) { Fail "winget missing - install 'App Installer' from the Microsoft Store"; exit 1 }
+  if ($ProfileDir) { Ok ("profile $ProfileDir (layers: " + ($ProfileLayers -join ", ") + ")") }
   if ($GitEmail -eq "you@example.com") { Warn "config.ps1 still has the example Git identity - edit it (or config.local.ps1)" }
   if ($DryRun) { Warn "DRY RUN - nothing will be changed" }
   if (Test-Admin) { Warn "running as admin: apps marked 'user:' can't be installed - re-run '.\setup.ps1 -Steps apps' from a normal window afterwards" }
@@ -115,6 +138,7 @@ function Do-Admin {
     if ($DryRun) { Dry "re-launch elevated: Developer Mode, long paths, machine-wide apps"; Invoke-AdminTasks; return }
     Remove-Item $AdminFail -ErrorAction SilentlyContinue
     $a = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Elevated -Steps admin"
+    if ($ProfileDir) { $a += " -ProfileDir `"$ProfileDir`"" }   # profile layers add machine-wide apps too
     try { Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList $a }
     catch { Fail "admin step cancelled (UAC declined)"; return }
     if (Test-Path $AdminLog) { Get-Content $AdminLog | Where-Object { $_ -match "\[(ok|!|x)\]" } | ForEach-Object { Write-Host $_ } }
@@ -148,10 +172,9 @@ function Invoke-AdminTasks {
   }
   # Machine-wide apps
   if (-not $DryRun) { winget source update *> $null }
-  foreach ($m in Get-Modules) {
-    $f = "$WinDir\apps\$m.txt"
-    if (-not (Test-Path $f)) { Fail "module '$m' not found"; continue }
-    Write-Host "  -- $m --" -ForegroundColor Cyan
+  foreach ($f in Get-ModuleFiles) {
+    if (-not (Test-Path $f)) { Fail "module file not found: $f"; continue }
+    Write-Host ("  -- " + [IO.Path]::GetFileNameWithoutExtension($f) + " --") -ForegroundColor Cyan
     foreach ($e in Get-ModuleEntries $f) {
       if (-not $e.User) { Install-WingetPackage $e.Id }
     }
@@ -161,8 +184,7 @@ function Invoke-AdminTasks {
 function Do-Apps {
   Step "Apps for your user account"
   $any = $false
-  foreach ($m in Get-Modules) {
-    $f = "$WinDir\apps\$m.txt"
+  foreach ($f in Get-ModuleFiles) {
     if (-not (Test-Path $f)) { continue }
     foreach ($e in Get-ModuleEntries $f) {
       if ($e.User) {
@@ -181,7 +203,8 @@ function Do-Vscode {
   Update-SessionPath
   if (-not (Has code)) { Fail "VS Code CLI 'code' not found - is Microsoft.VisualStudioCode in the dev module?"; return }
   $installed = (code --list-extensions) | ForEach-Object { $_.ToLower() }
-  foreach ($e in Get-ModuleEntries "$WinDir\apps\vscode.txt") {
+  $extFiles = @("$WinDir\apps\vscode.txt") + @($LayerDirs | ForEach-Object { "$_\apps\vscode.txt" } | Where-Object { Test-Path $_ })
+  foreach ($e in ($extFiles | ForEach-Object { Get-ModuleEntries $_ })) {
     if ($installed -contains $e.Id.ToLower()) { Ok "$($e.Id) (installed)"; continue }
     if ($DryRun) { Dry "code --install-extension $($e.Id)"; continue }
     code --install-extension $e.Id *> $null
@@ -211,12 +234,17 @@ function Do-Workspace {
   if (-not $InstallWorkspace) { return }
   Step "Claude workspace -> $WorkspaceRoot"
   $src = Join-Path $SharedDir "workspace"
-  $added = 0; $kept = 0
+  $added = 0; $kept = 0; $skipped = 0
+  # folders that come from $CloneRepos (e.g. your knowledge bases) are never scaffolded
+  $cloned = @($CloneRepos | ForEach-Object { (($_ -split "\|", 2)[1]).TrimEnd("\", "/") })
   Get-ChildItem $src -Recurse -File -Force | ForEach-Object {
     $rel = $_.FullName.Substring($src.Length).TrimStart("\", "/")
+    if ($rel -match "^10_Work[\\/]") { $rel = $WorkWorld + $rel.Substring(7) }
     $top = ($rel -split "[\\/]")[0]
     if ($WorkspaceParts.Count -and $top -match "^\d\d_" -and ($WorkspaceParts -notcontains $top)) { return }
     $dst = Join-Path $WorkspaceRoot $rel
+    foreach ($c in $cloned) { if ($dst.StartsWith($c + "\", [StringComparison]::OrdinalIgnoreCase) -or $dst.StartsWith($c + "/", [StringComparison]::OrdinalIgnoreCase)) { $skipped++; return } }
+    foreach ($l in $LayerDirs) { if (Test-Path (Join-Path (Join-Path $l "workspace") $rel)) { $skipped++; return } }   # the profile links its own version
     if (Test-Path $dst) { $kept++; return }
     if ($DryRun) { $added++; return }
     New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
@@ -224,7 +252,43 @@ function Do-Workspace {
     $added++
   }
   if ($DryRun) { Dry "copy $added files into $WorkspaceRoot" }
-  Ok "$added files added, $kept already there (kept as they are)"
+  Ok "$added files added, $kept already there (kept as they are), $skipped from repos/profile"
+  Link-ProfileWorkspace
+}
+
+# Profile workspace files are LINKED (not copied), so router and world rules stay in sync
+# across machines: edit on one, git pull on the other. Later layers win.
+function Link-ProfileWorkspace {
+  $winner = @{}
+  foreach ($l in $LayerDirs) {
+    $src = Join-Path $l "workspace"
+    if (-not (Test-Path $src)) { continue }
+    Get-ChildItem $src -Recurse -File -Force | Where-Object { $_.Name -ne ".DS_Store" } | ForEach-Object {
+      $winner[$_.FullName.Substring($src.Length).TrimStart("\", "/")] = $_.FullName
+    }
+  }
+  foreach ($rel in ($winner.Keys | Sort-Object)) {
+    $top = ($rel -split "[\\/]")[0]
+    if ($WorkspaceParts.Count -and $top -match "^\d\d_" -and ($WorkspaceParts -notcontains $top)) { continue }
+    Set-Link $winner[$rel] (Join-Path $WorkspaceRoot $rel)
+  }
+}
+
+function Do-Repos {
+  if (-not $CloneRepos.Count) { return }
+  Step "Repos"
+  Update-SessionPath
+  foreach ($entry in $CloneRepos) {
+    $url, $path = $entry -split "\|", 2
+    if (Test-Path (Join-Path $path ".git")) { Ok "$path (exists)"; continue }
+    if ((Test-Path $path) -and (Get-ChildItem $path -Force | Select-Object -First 1)) {
+      Warn "$path exists but is not a git repo - not touched"; continue
+    }
+    if ($DryRun) { Dry "git clone $url $path"; continue }
+    New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
+    git clone $url $path
+    if ($LASTEXITCODE -eq 0) { Ok "$path <- $url" } else { Fail "clone $url (private repo? run: gh auth login; gh auth setup-git)" }
+  }
 }
 
 function Do-Dotfiles {
@@ -237,10 +301,10 @@ function Do-Dotfiles {
   Set-Link "$WinDir\dotfiles\gitconfig"             "$HOME\.gitconfig"
   Set-Link "$SharedDir\dotfiles\gitignore_global"   "$HOME\.gitignore_global"
   Set-Link "$SharedDir\dotfiles\starship.toml"      "$HOME\.config\starship.toml"
-  if (Test-Path "$WinDir\autohotkey\main.ahk") {
-    $startup = [Environment]::GetFolderPath("Startup")
-    Set-Link "$WinDir\autohotkey\main.ahk" "$startup\main.ahk"
-  }
+  $ahk = $null
+  if (Test-Path "$WinDir\autohotkey\main.ahk") { $ahk = "$WinDir\autohotkey\main.ahk" }
+  foreach ($l in $LayerDirs) { if (Test-Path "$l\autohotkey\main.ahk") { $ahk = "$l\autohotkey\main.ahk" } }
+  if ($ahk) { Set-Link $ahk (Join-Path ([Environment]::GetFolderPath("Startup")) "main.ahk") }
 
   # Machine-specific values: generated, never committed
   $gl = "# generated by workstation-setup - edit config.ps1 and re-run .\setup.ps1 -Steps dotfiles`n[user]`n`tname = $GitName`n`temail = $GitEmail`n"
@@ -252,7 +316,8 @@ function Do-Dotfiles {
   } else { Ok "Git: $GitEmail" }
   Write-TextFile "$HOME\.gitconfig.local" $gl
 
-  Write-TextFile "$HOME\.config\workstation-setup\env.ps1" "# generated by workstation-setup`n`$env:WORKSTATION_SETUP_DIR = `"$RepoDir`"`n`$env:WORKSPACE_ROOT = `"$WorkspaceRoot`"`n"
+  $syncRepos = ($CloneRepos | ForEach-Object { ($_ -split "\|", 2)[1] }) -join ";"
+  Write-TextFile "$HOME\.config\workstation-setup\env.ps1" "# generated by workstation-setup`n`$env:WORKSTATION_SETUP_DIR = `"$RepoDir`"`n`$env:WORKSTATION_PROFILE_DIR = `"$ProfileDir`"`n`$env:WORKSPACE_ROOT = `"$WorkspaceRoot`"`n`$env:WS_SYNC_REPOS = `"$syncRepos`"`n"
   if (-not (Test-Path "$HOME\.config\workstation-setup\local.ps1")) {
     Write-TextFile "$HOME\.config\workstation-setup\local.ps1" "# machine-specific PowerShell config, not in the repo`n"
   }
@@ -302,7 +367,7 @@ function Do-Claude {
   if (-not $InstallClaudeCode) { return }
   Step "Claude Code"
   Update-SessionPath
-  & "$WinDir\claude.ps1" -SharedDir $SharedDir -BackupDir $BackupDir -LinkSkillsForOtherAgents $LinkSkillsForOtherAgents -DryRun:$DryRun
+  & "$WinDir\claude.ps1" -SharedDir $SharedDir -BackupDir $BackupDir -LinkSkillsForOtherAgents $LinkSkillsForOtherAgents -LayerDirs $LayerDirs -DryRun:$DryRun
   if (-not $?) { Fail "Claude Code setup" }
 }
 
@@ -315,10 +380,13 @@ function Do-Tweaks {
 
 function Do-Check {
   Step "Checking winget IDs in all modules"
-  foreach ($f in Get-ChildItem "$WinDir\apps\*.txt" | Where-Object { $_.BaseName -ne "vscode" }) {
-    foreach ($e in Get-ModuleEntries $f.FullName) {
+  $files = @(Get-ChildItem "$WinDir\apps\*.txt" | Where-Object { $_.BaseName -ne "vscode" } | ForEach-Object { $_.FullName })
+  foreach ($l in $LayerDirs) { $files += @(Get-ChildItem "$l\apps\winget\*.txt" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+  foreach ($f in $files) {
+    $b = [IO.Path]::GetFileNameWithoutExtension($f)
+    foreach ($e in Get-ModuleEntries $f) {
       winget show --id $e.Id --exact --accept-source-agreements *> $null
-      if ($LASTEXITCODE -eq 0) { Ok "$($f.BaseName): $($e.Id)" } else { Fail "$($f.BaseName): $($e.Id) not found in winget" }
+      if ($LASTEXITCODE -eq 0) { Ok "${b}: $($e.Id)" } else { Fail "${b}: $($e.Id) not found in winget" }
     }
   }
 }

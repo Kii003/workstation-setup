@@ -2,7 +2,7 @@ You write the weekly **mechanics digest** (track B): changes in AI tooling that 
 
 Inputs - read them first:
 1. `sources.yaml` → the `mechanics` sources. Check each for changes in roughly the last 7-10 days (WebFetch the URL; for `search` entries use WebSearch).
-2. My current setup, to compare against: `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, the workspace router `../../../CLAUDE.md`, `../../../00_Knowledge-Base/05-practices/project-standard.md`.
+2. My current setup, to compare against: `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, the workspace router `../../../CLAUDE.md`, `../../../00_AI-Knowledge-Base/05-practices/project-standard.md`.
 3. The previous digest (path given below, if any): skip items already covered; items marked `[x] -` (noise) mean that kind of item is unwanted, `[x] +` means more like this.
 
 Rules:

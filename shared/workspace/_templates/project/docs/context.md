@@ -1,2 +1,2 @@
 # Context
-_Verified facts about the domain, APIs, data, people - so nobody has to re-derive them. Add the source for each._
+_Verified facts about the domain, APIs and data - so nobody has to re-derive them. Every fact gets its source (URL, file, date checked)._

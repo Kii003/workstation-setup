@@ -1,13 +1,21 @@
 # Claude Code on Windows: install the CLI, link shared config + your own skills, install plugins.
 # Called by setup.ps1 - or run it alone: .\claude.ps1
+# Profile layers (-LayerDirs) are applied on top of shared\claude, same rules as macos/claude.sh:
+#   single files (CLAUDE.md, statusline.sh ...)  last layer wins, linked
+#   skills\ agents\ commands\ hooks\ mods\        union, each item linked (last layer wins per name)
+#   settings.json                                deep-merged with jq (shared\lib\merge-settings.jq), written as a file
+#   plugins.txt, mcp-servers.txt                 concatenated
 param(
   [string]$SharedDir = (Join-Path (Split-Path $PSScriptRoot -Parent) "shared"),
   [string]$BackupDir = "$HOME\.workstation-setup-backup\" + (Get-Date -Format "yyyyMMdd-HHmmss"),
   [bool]$LinkSkillsForOtherAgents = $true,
+  [string[]]$LayerDirs = @(),
   [switch]$DryRun
 )
-$Src  = Join-Path $SharedDir "claude"
-$Dest = "$HOME\.claude"
+$Src      = Join-Path $SharedDir "claude"
+$Dest     = "$HOME\.claude"
+$StateDir = "$HOME\.config\workstation-setup"
+$Sources  = @($Src) + @($LayerDirs | Where-Object { $_ } | ForEach-Object { Join-Path $_ "claude" } | Where-Object { Test-Path $_ })
 if ($env:Path -notlike "*$HOME\.local\bin*") { $env:Path = "$HOME\.local\bin;$env:Path" }
 
 function Ok($t)  { Write-Host "  [ok] $t" -ForegroundColor Green }
@@ -26,6 +34,9 @@ function Set-Link($src, $dst) {
   else { Copy-Item $src $dst -Recurse -Force; Warn "$dst copied (enable Developer Mode and re-run to link instead)" }
 }
 
+# Lines of a list file from every source (baseline + layers)
+function Get-ListLines($file) { foreach ($s in $Sources) { if (Test-Path "$s\$file") { Get-Content "$s\$file" } } }
+
 # 1) CLI via the official native installer (npm install is deprecated)
 if (Get-Command claude -ErrorAction SilentlyContinue) {
   Ok (claude --version 2>$null | Select-Object -First 1)
@@ -40,26 +51,59 @@ if (Get-Command claude -ErrorAction SilentlyContinue) {
   }
 }
 
-# 2) Global config
-Set-Link "$Src\CLAUDE.md"     "$Dest\CLAUDE.md"
-Set-Link "$Src\settings.json" "$Dest\settings.json"
+# 2) Single files at the top level (CLAUDE.md, statusline.sh ...): last layer wins
+$skip = @("settings.json", "plugins.txt", "mcp-servers.txt", "README.md", ".DS_Store")
+$winner = @{}
+foreach ($s in $Sources) {
+  Get-ChildItem $s -File -Force | Where-Object { $skip -notcontains $_.Name } | ForEach-Object { $winner[$_.Name] = $_.FullName }
+}
+foreach ($n in ($winner.Keys | Sort-Object)) { Set-Link $winner[$n] "$Dest\$n" }
 
-# 3) Your own skills / agents / commands, linked one by one
-foreach ($kind in @("skills", "agents", "commands", "hooks")) {
-  if (-not (Test-Path "$Src\$kind")) { continue }
-  Get-ChildItem "$Src\$kind" | Where-Object { $_.Name -notin @("README.md", ".gitkeep") } | ForEach-Object {
-    Set-Link $_.FullName "$Dest\$kind\$($_.Name)"
+# 2b) settings.json: baseline deep-merged with every layer's fragment, written as a real file.
+#     A hash of what was written lets snapshot.ps1 spot later edits (e.g. via /config).
+$frags = @($Sources | ForEach-Object { Join-Path $_ "settings.json" } | Where-Object { Test-Path $_ })
+if ($frags.Count -le 1) {
+  Set-Link "$Src\settings.json" "$Dest\settings.json"            # no profile fragments: plain link, as before
+} elseif (-not (Get-Command jq -ErrorAction SilentlyContinue)) {
+  Warn "jq missing - linked the baseline settings.json without your profile fragments; install jqlang.jq and re-run"
+  Set-Link "$Src\settings.json" "$Dest\settings.json"
+} else {
+  $merged = (& jq -s -f (Join-Path $SharedDir "lib\merge-settings.jq") @frags) -join "`n"
+  if ($LASTEXITCODE -ne 0) { Warn "settings merge failed"; exit 1 }
+  $item = Get-Item "$Dest\settings.json" -Force -ErrorAction SilentlyContinue
+  if ($item -and -not $item.LinkType -and ([IO.File]::ReadAllText($item.FullName).TrimEnd() -eq $merged.TrimEnd())) {
+    Ok "$Dest\settings.json (merged, unchanged)"
+  } elseif ($DryRun) {
+    Dry ("write merged $Dest\settings.json from: " + ($frags -join ", "))
+  } else {
+    if ($item) { New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null; Move-Item $item.FullName $BackupDir -Force; Warn "backed up $Dest\settings.json" }
+    New-Item -ItemType Directory -Force -Path $Dest, $StateDir | Out-Null
+    [IO.File]::WriteAllText("$Dest\settings.json", $merged + "`n")    # UTF-8 without BOM
+    (Get-FileHash "$Dest\settings.json" -Algorithm SHA256).Hash.ToLower() | Set-Content "$StateDir\settings.sha"
+    Ok ("$Dest\settings.json (merged: " + ($frags -join ", ") + ")")
   }
 }
 
-# 3b) Skills are an open standard (SKILL.md) - also link them where other agents look
-#     (~\.agents\skills: Codex CLI and the `npx skills` installer), so one copy serves every tool
-if ($LinkSkillsForOtherAgents -and (Test-Path "$Src\skills")) {
-  Get-ChildItem "$Src\skills" -Directory | ForEach-Object { Set-Link $_.FullName "$HOME\.agents\skills\$($_.Name)" }
+# 3) Your own skills / agents / commands / hooks / mods, linked one by one so other content
+#    in ~\.claude stays untouched. Same name in several layers: the last one wins.
+foreach ($kind in @("skills", "agents", "commands", "hooks", "mods")) {
+  $w = @{}
+  foreach ($s in $Sources) {
+    if (-not (Test-Path "$s\$kind")) { continue }
+    Get-ChildItem "$s\$kind" -Force | Where-Object { @("README.md", ".gitkeep", ".DS_Store") -notcontains $_.Name } | ForEach-Object { $w[$_.Name] = $_.FullName }
+  }
+  foreach ($n in ($w.Keys | Sort-Object)) {
+    Set-Link $w[$n] "$Dest\$kind\$n"
+    # 3b) Skills are an open standard (SKILL.md) - also link them where other agents look
+    #     (~\.agents\skills: Codex CLI and the `npx skills` installer), so one copy serves every tool
+    if ($kind -eq "skills" -and $LinkSkillsForOtherAgents -and (Test-Path $w[$n] -PathType Container)) {
+      Set-Link $w[$n] "$HOME\.agents\skills\$n"
+    }
+  }
 }
 
-# 4) Plugins from plugins.txt
-Get-Content "$Src\plugins.txt" | ForEach-Object { ($_ -replace "#.*$", "").Trim() } | Where-Object { $_ } | ForEach-Object {
+# 4) Plugins from every plugins.txt (baseline + layers)
+Get-ListLines "plugins.txt" | ForEach-Object { ($_ -replace "#.*$", "").Trim() } | Where-Object { $_ } | Select-Object -Unique | ForEach-Object {
   if ($_ -like "marketplace:*") {
     $repo = $_.Substring(12)
     if ($DryRun) { Dry "claude plugin marketplace add $repo"; return }
@@ -72,21 +116,20 @@ Get-Content "$Src\plugins.txt" | ForEach-Object { ($_ -replace "#.*$", "").Trim(
   }
 }
 
-# 5) MCP servers from mcp-servers.txt (user scope; existing names are left alone)
-if (Test-Path "$Src\mcp-servers.txt") {
-  Get-Content "$Src\mcp-servers.txt" | ForEach-Object { ($_ -replace "^\s*#.*$", "").Trim() } | Where-Object { $_ } | ForEach-Object {
-    $parts = $_ -split "\s+", 3
-    if ($parts.Count -lt 3) { Warn "mcp-servers.txt: incomplete line for '$($parts[0])'"; return }
-    $name = $parts[0]; $transport = $parts[1]; $rest = $parts[2].Replace("~/", "$HOME/")
-    if ($DryRun) { Dry "claude mcp add $name ($transport)"; return }
-    claude mcp get $name *> $null
-    if ($LASTEXITCODE -eq 0) { Ok "mcp $name (exists)"; return }
-    if ($transport -eq "http" -or $transport -eq "sse") {
-      claude mcp add --scope user --transport $transport $name $rest *> $null
-    } elseif ($transport -eq "stdio") {
-      $cmd = @("mcp", "add", "--scope", "user", $name, "--") + ($rest -split "\s+")
-      & claude @cmd *> $null
-    } else { Warn "mcp $name - unknown transport '$transport'"; return }
-    if ($LASTEXITCODE -eq 0) { Ok "mcp $name" } else { Warn "mcp $name not added - try: claude mcp add --scope user ..." }
-  }
+# 5) MCP servers from every mcp-servers.txt (user scope; existing names are left alone)
+$mcpLines = @(Get-ListLines "mcp-servers.txt" | ForEach-Object { ($_ -replace "^\s*#.*$", "").Trim() } | Where-Object { $_ })
+foreach ($line in $mcpLines) {
+  $parts = $line -split "\s+", 3
+  if ($parts.Count -lt 3) { Warn "mcp-servers.txt: incomplete line for '$($parts[0])'"; continue }
+  $name = $parts[0]; $transport = $parts[1]; $rest = $parts[2].Replace("~/", "$HOME/")
+  if ($DryRun) { Dry "claude mcp add $name ($transport)"; continue }
+  claude mcp get $name *> $null
+  if ($LASTEXITCODE -eq 0) { Ok "mcp $name (exists)"; continue }
+  if ($transport -eq "http" -or $transport -eq "sse") {
+    claude mcp add --scope user --transport $transport $name $rest *> $null
+  } elseif ($transport -eq "stdio") {
+    $cmd = @("mcp", "add", "--scope", "user", $name, "--") + ($rest -split "\s+")
+    & claude @cmd *> $null
+  } else { Warn "mcp $name - unknown transport '$transport'"; continue }
+  if ($LASTEXITCODE -eq 0) { Ok "mcp $name" } else { Warn "mcp $name not added - try: claude mcp add --scope user ..." }
 }
