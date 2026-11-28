@@ -68,7 +68,7 @@ if ($frags.Count -le 1) {
   Warn "jq missing - linked the baseline settings.json without your profile fragments; install jqlang.jq and re-run"
   Set-Link "$Src\settings.json" "$Dest\settings.json"
 } else {
-  $merged = (& jq -s -f (Join-Path $SharedDir "lib\merge-settings.jq") @frags) -join "`n"
+  $merged = (& jq -s --arg home ($HOME -replace "\\", "/") -f (Join-Path $SharedDir "lib\merge-settings.jq") @frags) -join "`n"
   if ($LASTEXITCODE -ne 0) { Warn "settings merge failed"; exit 1 }
   $item = Get-Item "$Dest\settings.json" -Force -ErrorAction SilentlyContinue
   if ($item -and -not $item.LinkType -and ([IO.File]::ReadAllText($item.FullName).TrimEnd() -eq $merged.TrimEnd())) {

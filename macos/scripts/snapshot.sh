@@ -87,7 +87,7 @@ elif [ -f "$HOME/.config/workstation-setup/settings.sha" ]; then
   else
     frags="$REPO_DIR/shared/claude/settings.json"; for l in $LAYER_DIRS; do [ -f "$l/claude/settings.json" ] && frags="$frags $l/claude/settings.json"; done
     # shellcheck disable=SC2086
-    jq -s -f "$REPO_DIR/shared/lib/merge-settings.jq" $frags > "$TMP/expected.json"
+    jq -s --arg home "$HOME" -f "$REPO_DIR/shared/lib/merge-settings.jq" $frags > "$TMP/expected.json"
     echo "   ! changed (e.g. via /config). Live vs. generated:"
     diff <(jq -S . "$TMP/expected.json") <(jq -S . "$HOME/.claude/settings.json") | sed 's/^/     /'
     echo "   → move what you want to keep into a settings.json fragment in your profile, then re-run: ./setup.sh claude"

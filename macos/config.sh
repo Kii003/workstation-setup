@@ -43,6 +43,8 @@ WORKSPACE_PARTS=""
 # Repos cloned into place if the folder is missing: "<git-url>|<path> <git-url>|<path>"
 # e.g. your knowledge bases, so every machine has the same ones.
 CLONE_REPOS=""
+# Optional: blocklist for those repos' pre-commit hook (terms that must never land there)
+CLONE_REPOS_BLOCKLIST=""
 # Your own skills/agents snapshot.sh should NOT copy into the repo/profile
 # (e.g. ones with company content that must stay on this machine)
 SNAPSHOT_SKIP=""

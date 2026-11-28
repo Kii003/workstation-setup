@@ -55,7 +55,7 @@ elif ! command -v jq >/dev/null 2>&1; then
   link "$SRC/settings.json" "$DEST/settings.json"
 else
   # shellcheck disable=SC2086
-  merged="$(jq -s -f "$SHARED_DIR/lib/merge-settings.jq" $FRAGS)" || { echo "  ✗ settings merge failed"; exit 1; }
+  merged="$(jq -s --arg home "$HOME" -f "$SHARED_DIR/lib/merge-settings.jq" $FRAGS)" || { echo "  ✗ settings merge failed"; exit 1; }
   if [ -f "$DEST/settings.json" ] && [ ! -L "$DEST/settings.json" ] && [ "$(cat "$DEST/settings.json")" = "$merged" ]; then
     echo "  ✓ $DEST/settings.json (merged, unchanged)"
   elif [ "$DRY_RUN" = 1 ]; then

@@ -280,15 +280,23 @@ function Do-Repos {
   Update-SessionPath
   foreach ($entry in $CloneRepos) {
     $url, $path = $entry -split "\|", 2
-    if (Test-Path (Join-Path $path ".git")) { Ok "$path (exists)"; continue }
+    if (Test-Path (Join-Path $path ".git")) { Ok "$path (exists)"; Set-RepoHooks $path; continue }
     if ((Test-Path $path) -and (Get-ChildItem $path -Force | Select-Object -First 1)) {
       Warn "$path exists but is not a git repo - not touched"; continue
     }
     if ($DryRun) { Dry "git clone $url $path"; continue }
     New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
     git clone $url $path
-    if ($LASTEXITCODE -eq 0) { Ok "$path <- $url" } else { Fail "clone $url (private repo? run: gh auth login; gh auth setup-git)" }
+    if ($LASTEXITCODE -eq 0) { Ok "$path <- $url"; Set-RepoHooks $path } else { Fail "clone $url (private repo? run: gh auth login; gh auth setup-git)" }
   }
+}
+
+# Turn on the repo's own .githooks and point them at the blocklist (git config is per clone)
+function Set-RepoHooks($path) {
+  if (-not (Test-Path (Join-Path $path ".githooks"))) { return }
+  if ($DryRun) { Dry "git config core.hooksPath .githooks ($path)"; return }
+  git -C $path config core.hooksPath .githooks
+  if ($CloneReposBlocklist) { git -C $path config hooks.blocklist ($CloneReposBlocklist -replace "\\", "/") }
 }
 
 function Do-Dotfiles {

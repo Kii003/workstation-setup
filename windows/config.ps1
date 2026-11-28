@@ -44,6 +44,7 @@ $WorkspaceParts = @()
 # Repos cloned into place if the folder is missing: @("<git-url>|<path>", ...)
 # e.g. your knowledge bases, so every machine has the same ones.
 $CloneRepos    = @()
+$CloneReposBlocklist = ""                  # optional: blocklist for those repos' pre-commit hook
 $ExtraDirs     = @()
 $SnapshotSkip  = @()                       # own skills/agents snapshot.ps1 must NOT copy (e.g. company content)                       # any other folders, e.g. @("$HOME\Work\Docs")
 

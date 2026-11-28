@@ -170,14 +170,22 @@ do_repos() {
   local entry url path
   for entry in $CLONE_REPOS; do
     url="${entry%%|*}"; path="${entry#*|}"; path="${path/#\~/$HOME}"
-    if [ -d "$path/.git" ]; then ok "$path (exists)"; continue; fi
+    if [ -d "$path/.git" ]; then ok "$path (exists)"; repo_hooks "$path"; continue; fi
     if [ -e "$path" ] && [ -n "$(ls -A "$path" 2>/dev/null)" ]; then
       warn "$path exists but is not a git repo — not touched. To connect it: cd \"$path\" && git init && git remote add origin $url && git fetch && git reset origin/main"
       continue
     fi
     run mkdir -p "$(dirname "$path")"
-    run git clone "$url" "$path" && ok "$path ← $url" || fail "clone $url (private repo? run: gh auth login && gh auth setup-git)"
+    run git clone "$url" "$path" && ok "$path ← $url" && repo_hooks "$path" || fail "clone $url (private repo? run: gh auth login && gh auth setup-git)"
   done
+}
+
+# repo_hooks <path>: turn on the repo's own .githooks and point them at the blocklist (git config is per clone)
+repo_hooks() {
+  [ -d "$1/.githooks" ] || return 0
+  run git -C "$1" config core.hooksPath .githooks
+  [ -n "$CLONE_REPOS_BLOCKLIST" ] && run git -C "$1" config hooks.blocklist "${CLONE_REPOS_BLOCKLIST/#\~/$HOME}"
+  true
 }
 
 do_dotfiles() {
