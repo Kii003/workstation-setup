@@ -76,7 +76,7 @@ macOS asks on first launch; otherwise System Settings → Privacy & Security:
 
 ## 7 · Polish (≈10 min)
 
-- **Raycast:** import your export, or follow [`raycast/README.md`](raycast/README.md)
+- **Raycast** (if you enabled it): import your export, or follow [`raycast/README.md`](raycast/README.md)
 - **Browser:** separate profiles for work and personal
 - **Dock:** remove everything you don't click daily — the launcher handles the rest
 
