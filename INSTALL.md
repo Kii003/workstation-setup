@@ -155,7 +155,7 @@ It installs Git, clones your repository (a GitHub sign-in window opens), and sta
 3. **GitHub:** `gh auth login` → GitHub.com → HTTPS → *Login with a web browser*. From now on no token is needed; you can delete the one from Step 3.
 4. **Claude Code:** `claude` → sign in → type `/plugin` and check that `mattpocock-skills` is enabled → `/doctor` for a full checkup.
 5. **Secret protection test:** `bash ~/.claude/hooks/test-protect-files.sh` (Windows: in **Git Bash**). Must end with `failed: 0`.
-6. **Apps:** sign in to your apps; allow permissions when macOS/Windows asks (Accessibility for Raycast/AltTab, Microphone for dictation and meeting apps).
+6. **Apps:** sign in to your apps; allow permissions when macOS/Windows asks (Accessibility for AltTab/Hammerspoon, Microphone for dictation and meeting apps).
 7. **Your workspace:** open `~/Claude/CLAUDE.md` and the two world files (`10_Work/CLAUDE.md`, `20_Private/CLAUDE.md`) and fill in your accounts. Explained in [`shared/workspace/README.md`](shared/workspace/README.md).
 
 ## Step 5 · First use
